@@ -50,7 +50,30 @@ impl<P: Bls12Config> From<G2Affine<P>> for G2Prepared<P> {
             infinity: true,
         };
         q.xy().map_or(zero, |(q_x, q_y)| {
-            let mut ell_coeffs = Vec::new();
+            // Preallocate the Miller-loop coefficient vector to its exact final
+            // length so it is a single sized allocation rather than a vector
+            // grown by `push`, which doubles its backing store (…, 32, 64, 128)
+            // and holds both the old and new buffer live across each doubling.
+            // On a memory-constrained verifier that transient is the dominant
+            // peak of the pairing setup. The loop runs `BitIteratorBE::new(P::X)`
+            // skipping the leading bit, pushing one coefficient per iteration and
+            // a second for each set bit, so the final length is
+            // `(bits(P::X) - 1) + (set_bits(P::X) - 1)`.
+            let miller_coeffs = {
+                // Bit length of P::X: index of its most significant set bit, over
+                // little-endian u64 limbs. The leading bit is skipped (one fewer
+                // doubling) and it is necessarily set (one fewer addition), so the
+                // total is `(bits - 1) + (set_bits - 1)`.
+                let bits = P::X
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find(|(_, &limb)| limb != 0)
+                    .map_or(0, |(i, &limb)| i * 64 + (64 - limb.leading_zeros() as usize));
+                let set_bits: u32 = P::X.iter().map(|limb| limb.count_ones()).sum();
+                bits.saturating_sub(1) + (set_bits as usize).saturating_sub(1)
+            };
+            let mut ell_coeffs = Vec::with_capacity(miller_coeffs);
             let mut r = G2HomProjective::<P> {
                 x: q_x,
                 y: q_y,

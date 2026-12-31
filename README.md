@@ -14,6 +14,21 @@ This library is released under the MIT License and the Apache v2 License (see [L
 
 **WARNING:** This is an academic proof-of-concept prototype, and in particular has not received careful code review. This implementation is NOT ready for production use.
 
+> [!WARNING]
+> This is a research-prototype fork. Neither the upstream implementation nor the modification made in this fork has been audited or received careful code review. The code is not ready for production use.
+
+## Purpose of this fork
+
+This fork exists to support research on verifying zero-knowledge proofs on microcontrollers, where a device checks a proof locally instead of relying on a remote server. On a 64 KiB Arm Cortex-M4 the dominant cost of a KZG opening check is not the verification arithmetic but a transient memory spike during the BLS12-381 pairing setup. The fork isolates and removes that spike so the experiment can distinguish a fixable allocation pattern from a genuine shortage of device memory. It leaves the cryptographic construction exactly as upstream defines it.
+
+### Reason for the fork
+
+The pairing setup builds the Miller-loop coefficient vector (`ell_coeffs`) by repeated `push`, so the vector doubles its backing store as it grows (through capacities of 32, 64 and 128). Each doubling allocates the larger buffer while the current one is still live, so the working set briefly holds both. On a memory-constrained verifier that transient, rather than the vector's final size, is the peak that exhausts the heap. The fork preallocates the vector to its exact final length, computed from the curve parameter, so the setup performs one sized allocation and never holds two buffers at once. This makes the measured peak reflect the data the setup actually needs, which is what the memory-feasibility study requires.
+
+### Scope of the changes
+
+The fork changes one function, `bls12::g2`'s `ell_coeffs` construction, and nothing else: no algorithm, parameter, field, curve or public interface is altered, and the sequence of coefficients produced is identical to upstream. The change is a preallocation, not a different computation. The commit history records the change and the reason for it.
+
 ## Directory structure
 
 This repository contains several Rust crates:
